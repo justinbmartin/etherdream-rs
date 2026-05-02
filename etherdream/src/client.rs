@@ -6,12 +6,12 @@ use std::time::{ Duration, Instant };
 
 use tokio::io::{ AsyncReadExt, AsyncWriteExt };
 use tokio::net::{ tcp, TcpSocket };
-use tokio::sync::{ broadcast, mpsc, Mutex, oneshot, RwLock, RwLockReadGuard };
-use tokio::task::{ JoinHandle, JoinSet };
+use tokio::sync::{ broadcast, mpsc, Mutex, oneshot, watch };
+use tokio::task::JoinSet;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 
-use crate::circular_buffer::{ self, CircularBuffer };
+use crate::circular_buffer;
 use crate::device_info::DeviceInfo;
 use crate::protocol::{ self, X, Y, R, G, B };
 
@@ -20,7 +20,7 @@ const DEFAULT_POINT_BUFFER_CAPACITY: usize = 10_000;
 
 pub(crate) type Point = ( X, Y, R, G, B );
 pub(crate) type PointTx = circular_buffer::Writer<Point>;
-type OnResponseMsg = ( protocol::ControlSignal, protocol::Command, State );
+type ResponseMsg = ( protocol::ControlSignal, protocol::Command, State );
 
 // - - - - - - - - - - - - - - - - - -  Command, Control Signal and Error Enums
 
@@ -99,6 +99,12 @@ pub struct State {
   last_seen_at: Instant
 }
 
+impl Default for State {
+  fn default() -> Self {
+    Self{ last_seen_at: Instant::now(), inner: protocol::State::default() }
+  }
+}
+
 impl State {
   /// Returns true if the device is ready to receive point data.
   pub fn is_ready( &self ) -> bool { self.inner.is_ready() }
@@ -122,23 +128,22 @@ impl State {
   pub fn source( &self ) -> protocol::Source { self.inner.source }
   /// Returns the current light engine state of the device.
   pub fn light_engine_state( &self ) -> protocol::LightEngineState { self.inner.light_engine_state }
-}
 
-impl Default for State {
-  fn default() -> Self {
-    Self{ last_seen_at: Instant::now(), inner: protocol::State::default() }
+  // Updates the state with component parts
+  fn update( &mut self, state: protocol::State, last_seen_at: Instant ) {
+    self.inner = state;
+    self.last_seen_at = last_seen_at;
   }
 }
 
 /// A read-only version of a `State` shared reference.
 pub(crate) struct ReadOnlyState {
-  inner: Arc<RwLock<State>>
+  inner: watch::Receiver<State>
 }
 
 impl ReadOnlyState {
-  pub(crate) async fn read( &'_ self ) -> RwLockReadGuard<'_, State> {
-    self.inner.read().await
-  }
+  /// Returns the current state
+  pub(crate) fn read( &self ) -> watch::Ref<'_,State> { self.inner.borrow() }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Client Builder
@@ -147,7 +152,8 @@ impl ReadOnlyState {
 pub struct Builder {
   capacity: usize,
   command_timeout: Duration,
-  device_info: DeviceInfo
+  device_info: DeviceInfo,
+  port: u16
 }
 
 impl Builder {
@@ -155,7 +161,8 @@ impl Builder {
     Self{
       capacity: DEFAULT_POINT_BUFFER_CAPACITY,
       command_timeout: DEFAULT_COMMAND_TIMEOUT,
-      device_info
+      device_info,
+      port: protocol::CLIENT_PORT
     }
   }
 
@@ -171,35 +178,41 @@ impl Builder {
     self
   }
 
+  /// Sets the port that the client will connect to. Defaults to `7765`.
+  pub fn port( mut self, port: u16 ) -> Self {
+    self.port = port;
+    self
+  }
+
   /// Connects to a remote Etherdream device using the provided configuration.
   pub async fn connect( self ) -> Result<Client,Error> {
-    let awaiting_ack = Arc::new( AtomicBool::new( false ) );
-    let ( point_tx, point_rx ) = CircularBuffer::new( self.capacity );
+    let msg_received = Arc::new( AtomicBool::new( true ) );
+    let ( point_tx, point_rx ) = circular_buffer::new( self.capacity );
     let shutdown_token = CancellationToken::new();
-    let state = Arc::new( RwLock::new( State::default() ) );
-    let mut tasks = JoinSet::new();
+    let ( state_tx, state_rx ) = watch::channel( State::default() );
+    let mut tasks = JoinSet::<io::Result<()>>::new();
 
     // Communicates commands from the client to the `<Writer>` task.
     let ( command_tx, command_rx ) = mpsc::channel::<Command>( 16 );
 
     // Communicates received messages from the `<Reader>` task to all subscribers.
-    let ( on_response_tx, _ ) = broadcast::channel::<OnResponseMsg>( 16 );
+    let ( response_tx, _ ) = broadcast::channel::<ResponseMsg>( 16 );
 
     // Connect to the Etherdream device
-    let dac_stream = TcpSocket::new_v4()?.connect( *self.device_info.address() ).await?;
+    let dac_address = SocketAddr::new( self.device_info.ip(), self.port );
+    let dac_stream = TcpSocket::new_v4()?.connect( dac_address ).await?;
     let ( dac_rx, dac_tx ) = dac_stream.into_split();
 
-    // Start the `<Reader>` task (w/ cancellation token)
+    // Start the `Reader` task
     tasks.spawn({
-      let on_response_tx = on_response_tx.clone();
       let shutdown_token = shutdown_token.clone();
 
       let reader = Reader{
-        awaiting_ack: awaiting_ack.clone(),
         dac_rx,
-        on_response_tx,
+        msg_received: msg_received.clone(),
+        response_tx: response_tx.clone(),
         shutdown_token: shutdown_token.clone(),
-        state: state.clone()
+        state_tx: state_tx.clone()
       };
 
       async move {
@@ -210,18 +223,17 @@ impl Builder {
       }
     });
 
-    // Start the `<Writer>` task (w/ cancellation token)
+    // Start the `Writer` task
     tasks.spawn({
       let shutdown_token = shutdown_token.clone();
 
       let writer = Writer{
-        awaiting_ack: awaiting_ack.clone(),
         command_rx,
         dac_tx,
-        device_info: self.device_info.clone(),
-        state: state.clone(),
+        device_info: self.device_info,
+        msg_received: msg_received.clone(),
         point_rx,
-        shutdown_token: shutdown_token.clone()
+        state_rx
       };
 
       async move {
@@ -233,11 +245,12 @@ impl Builder {
     });
 
     let mut client = Client{
-      command_tx: CommandTx::new( command_tx, on_response_tx, self.command_timeout ).await,
+      address: dac_address,
+      command_tx: CommandTx::new( command_tx, response_tx, self.command_timeout ).await,
       device_info: self.device_info,
       point_tx,
       shutdown_token,
-      state,
+      state_tx,
       tasks
     };
 
@@ -251,7 +264,10 @@ impl Builder {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Client
 
+#[derive( Debug )]
 pub struct Client {
+  // The address that the remote device is communicating on.
+  address: SocketAddr,
   // The buffer used to communicate command data to the `<Writer>` task.
   command_tx: CommandTx,
   // Intrinsic properties of the remote device.
@@ -260,9 +276,9 @@ pub struct Client {
   point_tx: PointTx,
   // The cancellation token used to shut down the client.
   shutdown_token: CancellationToken,
-  // The client's run-time state.
-  state: Arc<RwLock<State>>,
-  // The asynchronous task handles.
+  // The current device state in the client run-time.
+  state_tx: watch::Sender<State>,
+  // The asynchronous I/O task handles.
   tasks: JoinSet<io::Result<()>>
 }
 
@@ -271,7 +287,7 @@ impl Client {
   /// connected to.
   #[inline]
   pub fn peer_addr( &self ) -> &SocketAddr {
-    self.device_info.address()
+    &self.address
   }
 
   /// Returns the MAC address of the remote device.
@@ -302,10 +318,10 @@ impl Client {
     self.device_info.max_points_per_second()
   }
 
-  /// Returns a copy of the connection's current state.
+  /// Clone's a copy of the client's run-time state into `state`.
   #[inline]
-  pub async fn state( &self ) -> State {
-    *self.state.read().await
+  pub fn clone_state_into( &'_ self, state: &mut State ) {
+    *state = *self.state_tx.borrow();
   }
 
   /// Ping's the connected Etherdream device and awaits a response.
@@ -375,16 +391,17 @@ impl Client {
   /// device, consuming `self`.
   pub async fn disconnect( self ) {
     self.shutdown_token.cancel();
-    self.tasks.join_all().await;
+    let _ = self.tasks.join_all().await;
   }
 
   /// Breaks the client into its constituent parts. Designed for use by the
   /// `Generator`. Crate-internal function, only.
   pub(crate) fn into_parts( self ) -> ( ReadOnlyClient, CommandTx, PointTx ) {
     let client = ReadOnlyClient{
+      address: self.address,
       device_info: self.device_info,
       shutdown_token: self.shutdown_token,
-      state: self.state,
+      state_tx: self.state_tx,
       tasks: self.tasks
     };
 
@@ -395,11 +412,12 @@ impl Client {
   /// `Generator`. Crate-internal function, only.
   pub(crate) fn from_parts( client: ReadOnlyClient, command_tx: CommandTx, point_tx: PointTx ) -> Client {
     Self{
+      address: client.address,
       command_tx,
       device_info: client.device_info,
       point_tx,
       shutdown_token: client.shutdown_token,
-      state: client.state,
+      state_tx: client.state_tx,
       tasks: client.tasks
     }
   }
@@ -408,22 +426,19 @@ impl Client {
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Reader
 
 struct Reader {
-  awaiting_ack: Arc<AtomicBool>,
   dac_rx: tcp::OwnedReadHalf,
-  on_response_tx: broadcast::Sender<OnResponseMsg>,
+  msg_received: Arc<AtomicBool>,
+  response_tx: broadcast::Sender<ResponseMsg>,
   shutdown_token: CancellationToken,
-  state: Arc<RwLock<State>>
+  state_tx: watch::Sender<State>
 }
 
 impl Reader {
   async fn start( mut self ) -> Result<(),io::Error> {
     let mut buf = [0u8; protocol::RESPONSE_BYTES_SIZE];
+    let mut state = State::default();
 
     loop {
-      if self.shutdown_token.is_cancelled() {
-        return Ok( () );
-      }
-
       self.dac_rx.read_exact( &mut buf ).await?;
 
       let control_signal =
@@ -449,19 +464,19 @@ impl Reader {
             continue;
           }
         };
+      
+      // Update the local state
+      state.update(
+        protocol::State::from_bytes( &buf[2..protocol::RESPONSE_BYTES_SIZE] ),
+        Instant::now()
+      );
 
-      {
-        let mut state = self.state.write().await;
-        state.inner = protocol::State::from_bytes( &buf[2..protocol::RESPONSE_BYTES_SIZE] );
-        state.last_seen_at = Instant::now();
-
-        // If a successful acknowledgment, set `awaiting_ack` to false,
-        // unblocking the `<Writer>` task.
-        self.awaiting_ack.store( false, Release );
-
-        // Publish the response to all subscribers.
-        let _ = self.on_response_tx.send( ( control_signal, command, *state ) );
-      }
+      // >>> BEGIN Ordering Safety. The order of these next lines matters for
+      // atomic safety.
+      let _ = self.response_tx.send( ( control_signal, command, state ) );
+      self.state_tx.send_replace( state );
+      self.msg_received.store( true, Release );
+      // <<< END Ordering Safety
     }
   }
 }
@@ -469,13 +484,12 @@ impl Reader {
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Writer
 
 struct Writer {
-  awaiting_ack: Arc<AtomicBool>,
   command_rx: mpsc::Receiver<Command>,
   dac_tx: tcp::OwnedWriteHalf,
   device_info: DeviceInfo,
+  msg_received: Arc<AtomicBool>,
   point_rx: circular_buffer::Reader<Point>,
-  shutdown_token: CancellationToken,
-  state: Arc<RwLock<State>>
+  state_rx: watch::Receiver<State>
 }
 
 impl Writer {
@@ -495,18 +509,14 @@ impl Writer {
     let mut buf: Vec<u8> = vec![0; max_buffer_size];
 
     loop {
-      if self.shutdown_token.is_cancelled() {
-        return Ok( () );
-      }
-
-      // Only send commands if all messages have been acknowledged.
-      if self.awaiting_ack.load( Acquire ) == true {
+      // Only send commands if the last message has been acknowledged.
+      if ! self.msg_received.load( Acquire ) {
         tokio::time::sleep( Duration::from_millis( 1 ) ).await;
         continue;
       }
 
       // Copy the current device state into our local `state`
-      state = *self.state.read().await;
+      state = *self.state_rx.borrow_and_update();
 
       // Receive any commands and populate the network buffer as required. Any
       // positive `buf_commited_bytes` will be written to the device.
@@ -523,9 +533,13 @@ impl Writer {
             1
           },
           Ok( Command::Data{ count: point_count } ) => {
-            point_send_count_accumulated += point_count;
-            point_send_count = calculate_point_send_count( &state, point_send_count_accumulated, self.device_info.buffer_capacity() );
-            0
+            if state.is_ready() {
+              point_send_count_accumulated += point_count;
+              point_send_count = calculate_point_send_count( &state, point_send_count_accumulated, self.device_info.buffer_capacity() );
+              0
+            } else {
+              0
+            }
           },
           Ok( Command::Estop ) => {
             buf[0] = protocol::COMMAND_ESTOP;
@@ -608,8 +622,8 @@ impl Writer {
       // Write any committed bytes to the DAC, or yield control back to the
       // tokio run-time.
       if buf_committed_bytes > 0 {
+        self.msg_received.store( false, Release );
         self.dac_tx.write_all( &buf[..buf_committed_bytes] ).await?;
-        self.awaiting_ack.store( true, Release );
         auto_ping_at = Instant::now();
       } else {
         tokio::task::yield_now().await;
@@ -633,19 +647,28 @@ fn calculate_point_send_count( state: &State, point_send_count_accumulated: usiz
 
 /// A read-only version of a `Client` for use by `Generator`s.
 pub(crate) struct ReadOnlyClient {
+  address: SocketAddr,
   device_info: DeviceInfo,
   shutdown_token: CancellationToken,
-  state: Arc<RwLock<State>>,
+  state_tx: watch::Sender<State>,
   tasks: JoinSet<io::Result<()>>
 }
 
 impl ReadOnlyClient {
   /// Returns a read-only clone of the client's state.
+  #[inline]
   pub(crate) fn clone_state( &self ) -> ReadOnlyState {
-    ReadOnlyState{ inner: self.state.clone() }
+    ReadOnlyState{ inner: self.state_tx.subscribe() }
+  }
+
+  /// Clones a copy of the run-time state into `state`.
+  #[inline]
+  pub(crate) fn clone_state_into( &self, state: &mut State ) {
+    self.state_tx.borrow().clone_into( state )
   }
 
   /// Returns the `DeviceInfo` associated with this client.
+  #[inline]
   pub(crate) fn device_info( &self ) -> &DeviceInfo {
     &self.device_info
   }
@@ -655,20 +678,22 @@ impl ReadOnlyClient {
 
 type CommandTxWaitForRef = Arc<Mutex<Option<CommandTxWaitFor>>>;
 
+#[derive( Debug )]
 struct CommandTxWaitFor {
-  callback: Option<oneshot::Sender<OnResponseMsg>>,
+  callback: Option<oneshot::Sender<ResponseMsg>>,
   cmd: protocol::Command,
 }
 
 /// Provides functionality for sending commands to the `<Writer>` task and
 /// validating acknowledgments.
+#[derive( Debug )]
 pub(crate) struct CommandTx {
+  // ...
+  cancellation_token: CancellationToken,
   // Channel used to send commands to the `<Writer>` task.
   command_tx: mpsc::Sender<Command>,
-  // The task handle that consumes all received messages from the `<Reader>`
-  _handle: JoinHandle<()>,
   // Used when cloning this `CommandTx`.
-  on_response_tx: broadcast::Sender<OnResponseMsg>,
+  response_tx: broadcast::Sender<ResponseMsg>,
   // The duration of time to wait for command acknowledgements before
   // returning a timeout.
   timeout: Duration,
@@ -679,34 +704,41 @@ pub(crate) struct CommandTx {
 impl CommandTx {
   async fn new(
     command_tx: mpsc::Sender<Command>,
-    on_response_tx: broadcast::Sender<OnResponseMsg>,
+    response_tx: broadcast::Sender<ResponseMsg>,
     timeout: Duration
   ) -> CommandTx {
+    let cancellation_token = CancellationToken::new();
     let wait_for = Arc::new( Mutex::new( None::<CommandTxWaitFor> ) );
 
     // Start a task that will receive all responses processed by the `Reader`.
     // If `wait_for` is `Some`, will check each response against
     // `wait_for.command`, executing the callback on a match.
-    let handle = tokio::spawn({
-      let mut on_response_rx = on_response_tx.subscribe();
+    tokio::spawn({
+      let cancellation_token = cancellation_token.child_token();
+      let mut response_rx = response_tx.subscribe();
       let wait_for = wait_for.clone();
 
       async move {
-        while let Ok( ( control_signal, cmd, state ) ) = on_response_rx.recv().await {
-          if let Some( callback ) = wait_for.lock().await
-            .take_if( |wf| wf.cmd == cmd )
-            .and_then( |mut wf| wf.callback.take() )
-          {
-            let _ = callback.send( ( control_signal, cmd, state ) );
-          }
+        tokio::select!{
+          _ = cancellation_token.cancelled() => (),
+          _ = async move {
+            while let Ok( ( control_signal, cmd, state ) ) = response_rx.recv().await {
+              if let Some( callback ) = wait_for.lock().await
+                .take_if( |wf| wf.cmd == cmd )
+                .and_then( |mut wf| wf.callback.take() )
+              {
+                let _ = callback.send( ( control_signal, cmd, state ) );
+              }
+            }
+          } => ()
         }
       }
     });
 
     Self{
+      cancellation_token,
       command_tx,
-      _handle: handle,
-      on_response_tx,
+      response_tx,
       timeout,
       wait_for
     }
@@ -714,7 +746,7 @@ impl CommandTx {
 
   /// Will send `command` to the `<Writer>` task and await an acknowledgement.
   pub(crate) async fn send_and_wait( &mut self, command: Command )-> Result<State,Error> {
-    let ( wait_for_tx, wait_for_rx ) = oneshot::channel::<OnResponseMsg>();
+    let ( wait_for_tx, wait_for_rx ) = oneshot::channel::<ResponseMsg>();
 
     // Create our shared "wait_for" payload and send the command
     {
@@ -755,7 +787,13 @@ impl CommandTx {
 
   /// Clones a new `CommandTx`.
   pub(crate) async fn clone( &self ) -> Self {
-    Self::new( self.command_tx.clone(), self.on_response_tx.clone(), self.timeout ).await
+    Self::new( self.command_tx.clone(), self.response_tx.clone(), self.timeout ).await
+  }
+}
+
+impl Drop for CommandTx {
+  fn drop( &mut self ) {
+    self.cancellation_token.cancel();
   }
 }
 
