@@ -205,8 +205,10 @@ impl<T: SceneController + Send + 'static> Foreground<T> {
 }
 
 impl<T: SceneController + Send + 'static> Drop for Foreground<T> {
-  // Restores the original terminal state when `Foreground<T>` is dropped.
-  fn drop( &mut self ) { ratatui::restore(); }
+  fn drop( &mut self ) {
+    // Restore the original terminal state when `Foreground<T>` is dropped.
+    ratatui::restore();
+  }
 }
 
 /// Passed as an argument to all `Scene` trait functions, providing access to
