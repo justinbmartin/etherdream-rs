@@ -11,31 +11,29 @@
 use std::mem::ManuallyDrop;
 use std::sync::{ Arc, atomic::{ AtomicUsize, Ordering } };
 
+/// Creates a new single-producer single-consumer (SPSC) bounded circular buffer.
+pub fn new<T>( capacity: usize ) -> ( Writer<T>, Reader<T> )
+  where T: Copy + Clone + Default + Send + Sync
+{
+  let buffer = Arc::new( CircularBuffer::<T>{
+    capacity,
+    data: ManuallyDrop::new( vec![ T::default(); capacity ] ).as_mut_ptr(),
+    size: AtomicUsize::new( 0 )
+  });
+
+  (
+    Writer::<T>{ buffer: buffer.clone(), capacity, head: 0 },
+    Reader::<T>{ buffer: buffer.clone(), capacity, tail: 0 }
+  )
+}
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Circular Buffer
 
-pub struct CircularBuffer<T> {
+#[derive( Debug )]
+struct CircularBuffer<T> {
   capacity: usize,
   data: *mut T,
   size: AtomicUsize
-}
-
-impl<T> CircularBuffer<T>
-  where T: Copy + Clone + Default + Send + Sync
-{
-  /// Creates a new single-producer single-consumer (SPSC) bounded circular buffer.
-  pub fn new( capacity: usize ) -> ( Writer<T>, Reader<T> )
-  {
-    let buffer = Arc::new( CircularBuffer::<T>{
-      capacity,
-      data: ManuallyDrop::new( vec![ T::default(); capacity ] ).as_mut_ptr(),
-      size: AtomicUsize::new( 0 )
-    });
-
-    (
-      Writer::<T>{ buffer: buffer.clone(), capacity, head: 0 },
-      Reader::<T>{ buffer: buffer.clone(), capacity, tail: 0 }
-    )
-  }
 }
 
 impl<T> Drop for CircularBuffer<T> {
@@ -47,15 +45,14 @@ impl<T> Drop for CircularBuffer<T> {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Reader
 
-pub struct Reader<T>
-{
+#[derive( Debug )]
+pub struct Reader<T> {
   buffer: Arc<CircularBuffer<T>>,
   capacity: usize,
   tail: usize
 }
 
-impl<T> Reader<T>
-{
+impl<T> Reader<T> {
   /// Returns `true` if the buffer is empty
   pub fn is_empty( &self ) -> bool {
     self.len() == 0
@@ -88,15 +85,14 @@ unsafe impl<T: Sync> Sync for Reader<T> { }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Writer
 
-pub struct Writer<T>
-{
+#[derive( Debug )]
+pub struct Writer<T> {
   buffer: Arc<CircularBuffer<T>>,
   capacity: usize,
   head: usize
 }
 
-impl<T> Writer<T>
-{
+impl<T> Writer<T> {
   /// Returns `true` if the buffer is at capacity
   pub fn is_full( &self ) -> bool { 
     self.len() == self.capacity
@@ -141,7 +137,7 @@ unsafe impl<T: Sync> Sync for Writer<T> { }
 
 #[test]
 fn buffer_push_and_pop_test() {
-  let ( mut writer, mut reader ) = CircularBuffer::<&str>::new( 2 );
+  let ( mut writer, mut reader ) = new::<&str>( 2 );
 
   // The buffer is empty
   assert_eq!( reader.capacity, 2 );
@@ -200,7 +196,7 @@ fn buffer_push_and_pop_test() {
 
 #[test]
 fn buffer_will_handle_rollover_test() {
-  let ( mut writer, mut reader ) = CircularBuffer::<&str>::new( 3 );
+  let ( mut writer, mut reader ) = new::<&str>( 3 );
 
   let _ = writer.push( "a" );
   let _ = writer.push( "b" );

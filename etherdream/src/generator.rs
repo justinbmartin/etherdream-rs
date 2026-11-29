@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::client::{ self, Client };
+use crate::client::{ self, Client, State };
 use crate::device_info::DeviceInfo;
 use crate::protocol::{ X, Y, R, G, B };
 
@@ -128,12 +128,17 @@ impl Generator {
 
   /// Sends a ping to the connected device and awaits a response.
   #[inline]
-  pub async fn ping( &mut self ) -> Result<client::State,client::Error> {
+  pub async fn ping( &mut self ) -> Result<State,client::Error> {
     self.command_tx.send_and_wait( client::Command::Ping ).await
   }
+
+  /// Clone's a copy of the client's run-time state into `state`.
+  #[inline]
+  pub fn clone_state_into( &self, state: &mut State ) {
+    self.client.clone_state_into( state )
+  }
   
-  /// Starts the generator, playing point data at the provided `rate` (points
-  /// per second).
+  /// Starts the generator.
   pub async fn start( &mut self ) {
     if self.is_running() { return; }
 
@@ -142,7 +147,7 @@ impl Generator {
 
       let handle = tokio::spawn({
         let mut command_tx = self.command_tx.clone().await;
-        let device_info = self.client.device_info().clone();
+        let device_info = *self.client.device_info();
         let shutdown_token = shutdown_token.child_token();
         let state = self.client.clone_state();
 
@@ -150,13 +155,16 @@ impl Generator {
           let config = executor.on_start( OnStartContext{ device_info: &device_info, capacity: point_tx.capacity() } );
           let low_watermark = ( point_tx.capacity() as f32 * config.low_watermark ) as usize;
           let mut ctx = ExecutionContext{ max_points: 0, point_count: 0, point_tx };
+          let mut local_state: State;
 
           loop {
             if shutdown_token.is_cancelled() {
               return ( ctx.point_tx, executor, None );
             }
 
-            if state.read().await.is_ready() && ctx.point_tx.len() <= low_watermark {
+            local_state = *state.read();
+
+            if local_state.is_ready() && ctx.point_tx.len() <= low_watermark {
               // Copy the point publisher's remaining capacity into
               // `ctx.max_points` to provide a constant, non-changing value for
               // the duration of the execution.
@@ -217,7 +225,7 @@ impl Generator {
             Ok( () )
           }
         },
-        Err( err ) => Err( Error::Internal( format!( "Join Error: {}", err.to_string() ) ) )
+        Err( err ) => Err( Error::Internal( format!( "Join Error: {}", err ) ) )
       }
     } else {
       Ok( () )

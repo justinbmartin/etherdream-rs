@@ -189,14 +189,15 @@ impl State {
   }
 
   pub fn is_e_stop( &self ) -> bool { ( 1 & ( self.playback_flags >> 2 ) ) == 1 }
-  pub fn is_shutter_open( &self ) -> bool { ( 1 & ( self.playback_flags >> 0 ) ) == 1 }
+  pub fn is_shutter_open( &self ) -> bool { ( 1 & ( self.playback_flags ) ) == 1 }
   pub fn is_underflow( &self ) -> bool { ( 1 & ( self.playback_flags >> 1 ) ) == 1 }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Light Engine State
 
-#[derive( Clone, Copy, Debug, PartialEq )]
+#[derive( Clone, Copy, Debug, Default, PartialEq )]
 pub enum LightEngineState {
+  #[default]
   Ready,
   WarmUp,
   CoolDown,
@@ -209,7 +210,7 @@ impl LightEngineState {
       0 => LightEngineState::Ready,
       1 => LightEngineState::WarmUp,
       2 => LightEngineState::CoolDown,
-      3 | _ => LightEngineState::Estop
+      /* 3 */ _ => LightEngineState::Estop
     }
   }
 }
@@ -218,14 +219,11 @@ impl From<u8> for LightEngineState {
   fn from( byte: u8 ) -> LightEngineState { LightEngineState::from_byte( byte ) }
 }
 
-impl Default for LightEngineState {
-  fn default() -> Self { Self::Ready }
-}
-
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Playback State
 
-#[derive( Clone, Copy, Debug, PartialEq )]
+#[derive( Clone, Copy, Debug, Default, PartialEq )]
 pub enum PlaybackState {
+  #[default]
   Idle,
   Prepared,
   Playing
@@ -236,7 +234,7 @@ impl PlaybackState {
     match byte {
       0 => PlaybackState::Idle,
       1 => PlaybackState::Prepared,
-      2 | _ => PlaybackState::Playing
+      /* 2 */ _ => PlaybackState::Playing
     }
   }
 }
@@ -245,14 +243,11 @@ impl From<u8> for PlaybackState {
   fn from( byte: u8 ) -> PlaybackState { PlaybackState::from_byte( byte ) }
 }
 
-impl Default for PlaybackState {
-  fn default() -> Self { Self::Idle }
-}
-
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Source
 
-#[derive( Clone, Copy, Debug, PartialEq )]
+#[derive( Clone, Copy, Debug, Default, PartialEq )]
 pub enum Source {
+  #[default]
   Network,
   Ilda,
   Internal
@@ -263,7 +258,7 @@ impl Source {
     match byte {
       0 => Source::Network,
       1 => Source::Ilda,
-      2 | _ => Source::Internal
+      /* 2 */ _ => Source::Internal
     }
   }
 }
@@ -272,13 +267,9 @@ impl From<u8> for Source {
   fn from( byte: u8 ) -> Source { Source::from_byte( byte ) }
 }
 
-impl Default for Source {
-  fn default() -> Self { Self::Network }
-}
-
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Version
 
-#[derive( Clone, Copy, Debug, PartialEq )]
+#[derive( Clone, Copy, Debug, Default, PartialEq )]
 pub struct Version {
   pub hardware: u16,
   pub software: u16
@@ -290,12 +281,6 @@ impl Version {
   }
 }
 
-impl Default for Version {
-  fn default() -> Self {
-    Self{ hardware: 0, software: 0 }
-  }
-}
-
 impl From<[u16;2]> for Version {
   fn from( bytes: [u16;2] ) -> Version {
     Version::new( bytes[0], bytes[1] )
@@ -304,7 +289,7 @@ impl From<[u16;2]> for Version {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  MAC Address
 
-#[derive( Clone, Copy, Debug, PartialEq )]
+#[derive( Clone, Copy, Debug, Default, PartialEq )]
 pub struct MacAddress {
   inner: [u8; 6]
 }
@@ -314,13 +299,14 @@ impl MacAddress {
   pub fn as_slice( &self ) -> &[u8] { &self.inner }
 }
 
-impl Default for MacAddress {
-  fn default() -> Self { Self{ inner: [ 0, 0, 0, 0, 0, 0 ] } }
-}
-
 impl fmt::Display for MacAddress {
   fn fmt( &self, f: &mut fmt::Formatter ) -> fmt::Result {
-    write!( f, "{:02X?}", self.inner )
+    let formatted = self.inner.iter()
+      .map(|octet|{ format!( "{:02X?}", octet ) })
+      .collect::<Vec<String>>()
+      .join("::");
+    
+    write!( f, "{formatted}" )
   }
 }
 
