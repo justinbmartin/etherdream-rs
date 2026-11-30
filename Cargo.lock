@@ -433,7 +433,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "etherdream-cli"
+name = "etherdream-simulator"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "etherdream",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "etherdream-tui"
 version = "0.1.0"
 dependencies = [
  "crossterm",
@@ -441,16 +451,6 @@ dependencies = [
  "futures",
  "nalgebra",
  "ratatui",
- "tokio",
- "tokio-util",
-]
-
-[[package]]
-name = "etherdream-simulator"
-version = "0.1.0"
-dependencies = [
- "clap",
- "etherdream",
  "tokio",
  "tokio-util",
 ]

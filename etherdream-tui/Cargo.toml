@@ -1,9 +1,9 @@
 [package]
 authors = [ "Justin Martin <hello@justinmart.in>" ]
-description = "A command-line application to query and test Etherdream devices."
+description = "A terminal user-interface application to query and test Etherdream devices."
 edition = "2024"
 license = "MIT"
-name = "etherdream-cli"
+name = "etherdream-tui"
 repository = "https://github.com/justinbmartin/etherdream-rs"
 version = "0.1.0"
 

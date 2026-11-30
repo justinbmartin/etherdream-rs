@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["etherdream", "etherdream-cli", "etherdream-simulator"]
+members = [ "etherdream", "etherdream-simulator", "etherdream-tui" ]
 
 [workspace.dependencies]
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { version = "1", features = [ "io-util", "macros", "net", "rt", "time" ]}
 tokio-util = { version = "0.7" }
