@@ -7,6 +7,7 @@ use etherdream::protocol;
 use etherdream_simulator as simulator;
 use oclt_util::scene;
 use tokio::signal;
+use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
 async fn main() -> Result<(),String> {
@@ -32,6 +33,72 @@ async fn main() -> Result<(),String> {
         .value_parser( clap::value_parser!( u16 ) )
     ])
     .get_matches();
+
+  let rt = tokio::runtime::Builder::new_multi_thread()
+    .enable_all()
+    .thread_name( "background" )
+    .build()
+    .map_err( |e| format!( "Failed to build Tokio run-time: {}", e ) )?;
+
+  let cancellation_token = CancellationToken::new();
+
+  let state = App{ state: etherdream::State::default() };
+
+  let ( fg, bg ) = scene::Builder::new()
+    .add_scene( SceneId::List, Box::new( scenes::DevicesListScene::new() ) )
+    .set_default_scene( SceneId::DevicesList )
+    .build( state ).unwrap();
+
+  let ( fg, bg ) = app::build( discovery_rx ).map_err( |_| "Failed to build app." )?;
+
+  let thread = std::thread::spawn({
+    let cancellation_token = cancellation_token.child_token();
+
+    move ||{
+      rt.block_on( async move {
+        let mut tasks = task::JoinSet::<io::Result<()>>::new();
+
+        // Start an Etherdream discovery server
+        tasks.spawn({
+          let cancellation_token = cancellation_token.child_token();
+          let discovery = discovery::Discovery::default().notify( discovery_tx );
+
+          async move {
+            tokio::select!{
+              _ = cancellation_token.cancelled() => Ok( () ),
+              _ = discovery.listen() => Ok( () )
+            }
+          }
+        });
+
+        // Start the scene background task
+        tasks.spawn({
+          let cancellation_token = cancellation_token.child_token();
+
+          async move {
+            tokio::select!{
+              _ = cancellation_token.cancelled() => Ok( () ),
+              _ = bg.run() => Ok( () )
+            }
+          }
+        });
+
+        let _ = tasks.join_all().await;
+      })
+    }
+  });
+
+  // [Blocks] Run the foreground ui. Blocks this thread until exited by user.
+  fg.run();
+
+  // Shutdown the tokio run-time
+  cancellation_token.cancel();
+  let _ = thread.join();
+
+
+
+
+
 
   let builder = simulator::Builder::default()
     .address( SocketAddr::new(
@@ -59,11 +126,13 @@ async fn main() -> Result<(),String> {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  State
 
-struct State {
-  device_state: etherdream::State
+enum SceneId { List }
+
+struct App {
+  state: etherdream::State
 }
 
-impl scene::SceneController for State {
+impl scene::SceneController for App {
   type Action = ();
   type SceneId = ();
 
@@ -74,4 +143,8 @@ impl scene::SceneController for State {
   async fn on_update( &mut self ) {
     //
   }
+}
+
+pub struct ViewScene {
+  is_connected: bool
 }

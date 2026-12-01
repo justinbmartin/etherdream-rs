@@ -1,11 +1,11 @@
 [package]
-authors = [ "Justin Martin <hello@justinmart.in>" ]
-description = "Etherdream device simulator."
-edition = "2024"
-license = "MIT"
+authors.workspace = true
+description = "An Etherdream device simulator."
+edition.workspace = true
+license.workspace = true
 name = "etherdream-simulator"
-repository = "https://github.com/justinbmartin/etherdream-rs"
-version = "0.1.0"
+repository.workspace = true
+version.workspace = true
 
 [dependencies]
 clap = { version = "4.6.1", features = [ "cargo", "string" ] }
