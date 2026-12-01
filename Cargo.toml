@@ -3,7 +3,7 @@ resolver = "2"
 members = [
     "etherdream",
     "etherdream-simulator",
-    "etherdream-tui",
+    "oclt",
     "oclt-util"
 ]
 

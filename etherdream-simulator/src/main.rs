@@ -2,9 +2,10 @@
 use std::env;
 use std::net::{ IpAddr, Ipv4Addr, SocketAddr };
 
-use clap::{ Arg, ArgAction, Command };
+use clap::{ Arg, Command };
 use etherdream::protocol;
 use etherdream_simulator as simulator;
+use oclt_util::scene;
 use tokio::signal;
 
 #[tokio::main]
@@ -14,11 +15,6 @@ async fn main() -> Result<(),String> {
     .author( clap::crate_authors!() )
     .about( clap::crate_description!() )
     .args([
-      Arg::new( "verbose" )
-        .help( "Runs the simulator with verbose logging." )
-        .long( "verbose" )
-        .short( 'v' )
-        .action( ArgAction::SetTrue ),
       Arg::new( "host" )
         .default_value( Ipv4Addr::LOCALHOST.to_string() )
         .help( "The IPv4 address the simulator will communicate on." )
@@ -59,4 +55,23 @@ async fn main() -> Result<(),String> {
   }
 
   Ok( () )
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  State
+
+struct State {
+  device_state: etherdream::State
+}
+
+impl scene::SceneController for State {
+  type Action = ();
+  type SceneId = ();
+
+  async fn invoke( &mut self, _action: Self::Action ) -> scene::SceneEvent<Self::SceneId> {
+    scene::SceneEvent::None
+  }
+
+  async fn on_update( &mut self ) {
+    //
+  }
 }
