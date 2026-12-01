@@ -1,13 +1,13 @@
 use std::fmt::Write;
 
 use crossterm::event::{ KeyCode, KeyEvent };
+use oclt_util::scene;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{ Constraint, Layout, Rect };
 use ratatui::text::Line;
 use ratatui::widgets::{ Block, Padding, Row, Table, Widget };
 
 use crate::app;
-use crate::scene;
 use crate::sequencer::Track;
 use crate::tracks;
 use super::common;
@@ -145,9 +145,9 @@ impl scene::Scene<app::State> for DevicesViewScene {
 
   fn on_draw( &mut self, area: Rect, buf: &mut Buffer, _ctx: &scene::Context<app::State> ) {
     let footer_msg = if self.is_connected {
-        "Use '<Enter>' to play a generator, 'd' to disconnect, 'Esc' to go back."
+        "Use 'p' to play a generator, 's' to stop, 'd' to disconnect, 'q' to go back."
       } else {
-        "Use 'c' to connect, 'Esc' to go back."
+        "Use 'c' to connect, 'q' to go back."
       };
 
     let body_area = common::layout( area, buf, footer_msg );

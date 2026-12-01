@@ -1,0 +1,15 @@
+[package]
+authors = [ "Justin Martin <hello@justinmart.in>" ]
+description = "Common OCLT utilities shared across workspaces."
+edition = "2024"
+license = "MIT"
+name = "oclt-util"
+repository = "https://github.com/justinbmartin/etherdream-rs"
+version = "0.1.0"
+
+[dependencies]
+crossterm = { workspace = true }
+futures = { workspace = true }
+ratatui = { workspace = true }
+tokio = { workspace = true, features = ["io-std", "rt-multi-thread", "time"] }
+tokio-util = { workspace = true }

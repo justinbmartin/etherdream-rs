@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 
+use oclt_util::scene;
 use tokio::sync::mpsc;
 
 use crate::discovery;
-use crate::scene::{ self, SceneController, SceneEvent };
 use crate::scenes;
 use crate::sequencer::Sequencer;
 use crate::tracks;
@@ -80,14 +80,14 @@ impl State {
   }
 }
 
-impl SceneController for State {
+impl scene::SceneController for State {
   type Action = Action;
   type SceneId = SceneId;
 
-  async fn invoke( &mut self, action: Action ) -> SceneEvent<Self::SceneId> {
+  async fn invoke( &mut self, action: Action ) -> scene::SceneEvent<Self::SceneId> {
     match action {
       Action::Back => {
-        SceneEvent::Pop
+        scene::SceneEvent::Pop
       }
       Action::Connect => {
         if let Some( device_info ) = self.current_device() {
@@ -102,32 +102,32 @@ impl SceneController for State {
           }
         }
 
-        SceneEvent::None
+        scene::SceneEvent::None
       }
       Action::Disconnect => {
         if let Some( device ) = self.current_device() && let Some( sequencer ) = self.sequencers.remove( &device.ip() ) {
           let _ = sequencer.into_client().await;
         }
 
-        SceneEvent::None
+        scene::SceneEvent::None
       }
       Action::Play( track_id ) => {
         if let Some( sequencer ) = current_sequencer_mut( self ) {
           sequencer.play( track_id ).await;
         }
 
-        SceneEvent::None
+        scene::SceneEvent::None
       }
       Action::SelectDevice( device_id ) => {
         self.current_device_id = Some( device_id );
-        SceneEvent::Push( SceneId::DevicesView )
+        scene::SceneEvent::Push( SceneId::DevicesView )
       }
       Action::Stop => {
         if let Some( sequencer ) = current_sequencer_mut( self ) {
           sequencer.stop().await;
         }
 
-        SceneEvent::None
+        scene::SceneEvent::None
       }
     }
   }

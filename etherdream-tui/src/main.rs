@@ -7,7 +7,6 @@ use tokio::task;
 use tokio_util::sync::CancellationToken;
 
 mod app;
-mod scene;
 mod scenes;
 mod sequencer;
 mod tracks;

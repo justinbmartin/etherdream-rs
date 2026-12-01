@@ -533,13 +533,9 @@ impl Writer {
             1
           },
           Ok( Command::Data{ count: point_count } ) => {
-            if state.is_ready() {
-              point_send_count_accumulated += point_count;
-              point_send_count = calculate_point_send_count( &state, point_send_count_accumulated, self.device_info.buffer_capacity() );
-              0
-            } else {
-              0
-            }
+            point_send_count_accumulated += point_count;
+            point_send_count = calculate_point_send_count( &state, point_send_count_accumulated, self.device_info.buffer_capacity() );
+            0
           },
           Ok( Command::Estop ) => {
             buf[0] = protocol::COMMAND_ESTOP;
@@ -588,7 +584,7 @@ impl Writer {
       // this when (1) No other command has been received, and (2) a positive
       // `point_send_count` exists.
       buf_committed_bytes =
-        if buf_committed_bytes == 0 && point_send_count > 0 {
+        if buf_committed_bytes == 0 && point_send_count > 0 && state.is_ready() {
           buf_point_count = 0;
 
           for point_index in 0..point_send_count {

@@ -1,7 +1,15 @@
 [workspace]
 resolver = "2"
-members = [ "etherdream", "etherdream-simulator", "etherdream-tui" ]
+members = [
+    "etherdream",
+    "etherdream-simulator",
+    "etherdream-tui",
+    "oclt-util"
+]
 
 [workspace.dependencies]
+crossterm = { version = "0.29", features = ["event-stream"] }
+futures = { version = "0.3" }
+ratatui = { version = "0.30.1" }
 tokio = { version = "1", features = [ "io-util", "macros", "net", "rt", "time" ]}
 tokio-util = { version = "0.7" }
