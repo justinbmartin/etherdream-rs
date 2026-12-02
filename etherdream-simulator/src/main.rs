@@ -1,12 +1,17 @@
 //! Simulator command-line application.
 use std::env;
+use std::io;
 use std::net::{ IpAddr, Ipv4Addr, SocketAddr };
 
 use clap::{ Arg, Command };
+use crossterm::event::KeyEvent;
 use etherdream::protocol;
 use etherdream_simulator as simulator;
 use etherdream_util::scene;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use tokio::signal;
+use tokio::task;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::main]
@@ -41,15 +46,12 @@ async fn main() -> Result<(),String> {
     .map_err( |e| format!( "Failed to build Tokio run-time: {}", e ) )?;
 
   let cancellation_token = CancellationToken::new();
-
-  let state = App{ state: etherdream::State::default() };
+  let state = App{ _state: etherdream::State::default() };
 
   let ( fg, bg ) = scene::Builder::new()
-    .add_scene( SceneId::List, Box::new( scenes::DevicesListScene::new() ) )
-    .set_default_scene( SceneId::DevicesList )
+    .add_scene( SceneId::List, Box::new( ViewScene{ _is_connected: false } ) )
+    .set_default_scene( SceneId::List )
     .build( state ).unwrap();
-
-  let ( fg, bg ) = app::build( discovery_rx ).map_err( |_| "Failed to build app." )?;
 
   let thread = std::thread::spawn({
     let cancellation_token = cancellation_token.child_token();
@@ -57,19 +59,6 @@ async fn main() -> Result<(),String> {
     move ||{
       rt.block_on( async move {
         let mut tasks = task::JoinSet::<io::Result<()>>::new();
-
-        // Start an Etherdream discovery server
-        tasks.spawn({
-          let cancellation_token = cancellation_token.child_token();
-          let discovery = discovery::Discovery::default().notify( discovery_tx );
-
-          async move {
-            tokio::select!{
-              _ = cancellation_token.cancelled() => Ok( () ),
-              _ = discovery.listen() => Ok( () )
-            }
-          }
-        });
 
         // Start the scene background task
         tasks.spawn({
@@ -124,17 +113,18 @@ async fn main() -> Result<(),String> {
   Ok( () )
 }
 
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  State
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  App
 
+#[derive( Clone, Copy, Debug, Eq, Hash, PartialEq )]
 enum SceneId { List }
 
 struct App {
-  state: etherdream::State
+  _state: etherdream::State
 }
 
 impl scene::SceneController for App {
   type Action = ();
-  type SceneId = ();
+  type SceneId = SceneId;
 
   async fn invoke( &mut self, _action: Self::Action ) -> scene::SceneEvent<Self::SceneId> {
     scene::SceneEvent::None
@@ -145,6 +135,20 @@ impl scene::SceneController for App {
   }
 }
 
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Scene
+
 pub struct ViewScene {
-  is_connected: bool
+  _is_connected: bool
+}
+
+impl scene::Scene<App> for ViewScene {
+  fn on_enter( &mut self, _ctx: &scene::Context<App> ) { }
+
+  fn on_key_down( &mut self, _key: KeyEvent, _ctx: &mut scene::Context<App> ) -> bool {
+    true
+  }
+
+  fn on_update( &mut self, _ctx: &mut scene::Context<App> ) { }
+
+  fn on_draw( &mut self, _area: Rect, _buf: &mut Buffer, _ctx: &scene::Context<App> ) { }
 }

@@ -437,8 +437,10 @@ name = "etherdream-simulator"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "crossterm",
  "etherdream",
  "etherdream-util",
+ "ratatui",
  "tokio",
  "tokio-util",
 ]

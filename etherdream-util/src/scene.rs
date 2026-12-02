@@ -69,6 +69,7 @@ pub trait Scene<T: SceneController + Send + 'static> {
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Builder
 
+#[derive( Debug )]
 pub enum BuilderError {
   DefaultSceneDoesNotExist,
   NoScenesDefined
