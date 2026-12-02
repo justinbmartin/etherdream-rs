@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 
-use oclt_util::scene;
+use etherdream_util::scene;
 use tokio::sync::mpsc;
 
 use crate::discovery;

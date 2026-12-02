@@ -3,8 +3,8 @@ resolver = "2"
 members = [
     "etherdream",
     "etherdream-simulator",
-    "oclt",
-    "oclt-util"
+    "etherdream-tui",
+    "etherdream-util"
 ]
 
 [workspace.package]

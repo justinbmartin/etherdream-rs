@@ -1,15 +1,17 @@
 [package]
 authors.workspace = true
-description = "Common OCLT utilities shared across workspaces."
+description = "A terminal user-interface application to query and test Etherdream devices."
 edition.workspace = true
 license.workspace = true
-name = "oclt-util"
+name = "etherdream-tui"
 repository.workspace = true
 version.workspace = true
 
 [dependencies]
 crossterm = { workspace = true }
-futures = { workspace = true }
+etherdream = { path = "../etherdream" }
+nalgebra = { version = "0.35.0" }
+etherdream-util = { path = "../etherdream-util" }
 ratatui = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "rt-multi-thread", "time"] }
 tokio-util = { workspace = true }

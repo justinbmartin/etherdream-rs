@@ -5,7 +5,7 @@ use std::net::{ IpAddr, Ipv4Addr, SocketAddr };
 use clap::{ Arg, Command };
 use etherdream::protocol;
 use etherdream_simulator as simulator;
-use oclt_util::scene;
+use etherdream_util::scene;
 use tokio::signal;
 use tokio_util::sync::CancellationToken;
 

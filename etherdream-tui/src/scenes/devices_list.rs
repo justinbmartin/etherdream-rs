@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::net::IpAddr;
 
 use crossterm::event::{ KeyCode, KeyEvent };
-use oclt_util::scene;
+use etherdream_util::scene;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{ Constraint, Layout, Rect };
 use ratatui::widgets::Widget;

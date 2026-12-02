@@ -10,6 +10,6 @@ version.workspace = true
 [dependencies]
 clap = { version = "4.6.1", features = [ "cargo", "string" ] }
 etherdream = { path = "../etherdream" }
-oclt-util = { path = "../oclt-util" }
+etherdream-util = { path = "../etherdream-util" }
 tokio = { workspace = true, features = [ "rt-multi-thread", "signal" ] }
 tokio-util = { workspace = true }
