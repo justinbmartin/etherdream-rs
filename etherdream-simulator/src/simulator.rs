@@ -20,6 +20,7 @@ pub struct Builder {
   address: SocketAddr,
   capacity: u16,
   enable_point_consumer: bool,
+  state: Option<Arc<RwLock<protocol::State>>>,
   verbose: bool
 }
 
@@ -29,6 +30,7 @@ impl Default for Builder {
       capacity: DEFAULT_POINT_BUFFER_CAPACITY,
       address: SocketAddr::new( IpAddr::V4( Ipv4Addr::LOCALHOST ), 0 ),
       enable_point_consumer: true,
+      state: None,
       verbose: false
     }
   }
@@ -60,6 +62,12 @@ impl Builder {
     self
   }
 
+  /// Builds a `Simulator` using a shared state.
+  pub fn state( mut self, state: Arc<RwLock<protocol::State>> ) -> Self {
+    self.state = Some( state );
+    self
+  }
+
   /// Starts the Etherdream simulator.
   pub async fn start( self ) -> io::Result<Simulator> {
     let cancellation_token = CancellationToken::new();
@@ -70,10 +78,12 @@ impl Builder {
       ..Default::default()
     };
 
-    let state = Arc::new( RwLock::new( protocol::State{
-      playback_state: protocol::PlaybackState::Prepared,
-      ..Default::default()
-    } ) );
+    let state = self.state.unwrap_or_else(||{
+      Arc::new( RwLock::new( protocol::State{
+        playback_state: protocol::PlaybackState::Prepared,
+        ..Default::default()
+      } ) )
+    });
 
     let listener = TcpListener::bind( self.address ).await?;
     let address = listener.local_addr()?;

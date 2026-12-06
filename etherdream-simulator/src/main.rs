@@ -2,6 +2,7 @@
 use std::env;
 use std::io;
 use std::net::{ IpAddr, Ipv4Addr, SocketAddr };
+use std::sync::{ Arc, RwLock };
 
 use clap::{ Arg, Command };
 use crossterm::event::KeyEvent;
@@ -47,12 +48,13 @@ fn main() -> Result<(),String> {
     .map_err( |e| format!( "Failed to build Tokio run-time: {}", e ) )?;
 
   let cancellation_token = CancellationToken::new();
-  let state = App{ _state: etherdream::State::default() };
+  let state = Arc::new( RwLock::new( protocol::State::default() ) );
+  let app = App{ state: state.clone() };
 
   let ( fg, bg ) = scene::Builder::new()
     .add_scene( SceneId::List, Box::new( ViewScene{ is_connected: false } ) )
     .set_default_scene( SceneId::List )
-    .build( state ).unwrap();
+    .build( app ).unwrap();
 
   let thread = std::thread::spawn({
     let cancellation_token = cancellation_token.child_token();
@@ -67,10 +69,12 @@ fn main() -> Result<(),String> {
             .address( SocketAddr::new(
               IpAddr::V4( *matches.get_one::<Ipv4Addr>( "host" ).unwrap() ),
               *matches.get_one::<u16>( "port" ).unwrap() ) )
-            .capacity( *matches.get_one::<u16>( "capacity" ).unwrap() );
+            .capacity( *matches.get_one::<u16>( "capacity" ).unwrap() )
+            .state( state );
 
           async move {
             let _ = builder.start().await;
+            println!("testing testing testing...");
             Ok( () )
           }
         });
@@ -108,7 +112,7 @@ fn main() -> Result<(),String> {
 enum SceneId { List }
 
 struct App {
-  _state: etherdream::State
+  state: Arc<RwLock<protocol::State>>
 }
 
 impl scene::SceneController for App {
@@ -118,15 +122,11 @@ impl scene::SceneController for App {
   async fn invoke( &mut self, _action: Self::Action ) -> scene::SceneEvent<Self::SceneId> {
     scene::SceneEvent::None
   }
-
-  async fn on_update( &mut self ) {
-    //
-  }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Scene
 
-pub static HIGHLIGHT_COLOR: Color = Color::Rgb( 232, 195, 0 );
+pub static HIGHLIGHT_COLOR: Color = Color::Rgb( 183, 116, 249 );
 pub static HIGHLIGHT_BORDER_STYLE: Style = Style::new().fg( HIGHLIGHT_COLOR );
 pub static HIGHLIGHT_TEXT_STYLE: Style = Style::new().bold().fg( HIGHLIGHT_COLOR );
 
@@ -141,7 +141,13 @@ impl scene::Scene<App> for ViewScene {
     false
   }
 
-  fn on_update( &mut self, _ctx: &mut scene::Context<App> ) { }
+  fn on_update( &mut self, ctx: &mut scene::Context<App> ) {
+    let ctx = ctx.read_state();
+
+    if let Ok( state ) = ctx.state.read() {
+      self.is_connected = state.is_ready();
+    }
+  }
 
   fn on_draw( &mut self, area: Rect, buf: &mut Buffer, _ctx: &scene::Context<App> ) {
     let block = Block::bordered()

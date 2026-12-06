@@ -42,7 +42,7 @@ pub trait SceneController {
   fn invoke( &mut self, action: Self::Action ) -> impl Future<Output=SceneEvent<Self::SceneId>> + Send;
 
   /// Called once for every application tick.
-  fn on_update( &mut self ) -> impl Future<Output=()> + Send;
+  fn on_update( &mut self ) -> impl Future<Output=()> + Send { async{} }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Scene
