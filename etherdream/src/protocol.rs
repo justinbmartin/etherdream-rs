@@ -288,6 +288,16 @@ impl From<u8> for Source {
   fn from( byte: u8 ) -> Source { Source::from_byte( byte ) }
 }
 
+impl fmt::Display for Source {
+  fn fmt( &self, f: &mut fmt::Formatter<'_> ) -> fmt::Result {
+    match self {
+      Source::Ilda => f.write_str( "Ilda" ),
+      Source::Internal => f.write_str( "Internal" ),
+      Source::Network => f.write_str( "Network" )
+    }
+  }
+}
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Version
 
 #[derive( Clone, Copy, Debug, Default, PartialEq )]

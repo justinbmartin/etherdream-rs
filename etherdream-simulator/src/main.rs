@@ -1,5 +1,6 @@
 //! Simulator command-line application.
 use std::env;
+use std::fmt::Write;
 use std::io;
 use std::net::{ IpAddr, Ipv4Addr, SocketAddr };
 use std::sync::{ Arc, RwLock };
@@ -131,7 +132,14 @@ pub static HIGHLIGHT_TEXT_STYLE: Style = Style::new().bold().fg( HIGHLIGHT_COLOR
 pub struct ViewScene {
   light_engine_state: String,
   mac_addr: String,
+  max_points_per_second: String,
+  playback_flags: String,
   playback_state: String,
+  point_buffer_capacity: String,
+  point_buffer_count: String,
+  points_per_second: String,
+  source: String,
+  version: String
 }
 
 impl ViewScene {
@@ -139,7 +147,14 @@ impl ViewScene {
     Self{
       light_engine_state: protocol::LightEngineState::default().to_string(),
       mac_addr: properties.mac_address.to_string(),
-      playback_state: protocol::PlaybackState::default().to_string()
+      max_points_per_second: properties.max_points_per_second.to_string(),
+      playback_flags: String::from( "-" ),
+      playback_state: protocol::PlaybackState::default().to_string(),
+      point_buffer_capacity: properties.buffer_capacity.to_string(),
+      point_buffer_count: String::from( "0" ),
+      points_per_second: String::from( "-" ),
+      source: protocol::Source::default().to_string(),
+      version: format!( "software={} hardware={}", properties.version.hardware, properties.version.software )
     }
   }
 }
@@ -155,8 +170,26 @@ impl scene::Scene<App> for ViewScene {
     let ctx = ctx.read_state();
 
     if let Ok( state ) = ctx.state.read() {
-      self.light_engine_state = state.light_engine_state.to_string();
-      self.playback_state = state.playback_state.to_string();
+      self.light_engine_state.clear();
+      let _ = write!( &mut self.light_engine_state, "{}", state.light_engine_state );
+
+      self.playback_flags.clear();
+      let _ = write!(
+        &mut self.playback_flags,
+        "E-stop={}; Shutter={}; Underflow={}",
+        state.is_e_stop(), state.is_shutter_open(), state.is_underflow() );
+
+      self.playback_state.clear();
+      let _ = write!( &mut self.playback_state, "{}", state.playback_state );
+
+      self.point_buffer_count.clear();
+      let _ = write!( &mut self.point_buffer_count, "{}", state.points_buffered );
+
+      self.points_per_second.clear();
+      let _ = write!( &mut self.points_per_second, "{}", state.points_per_second );
+
+      self.source.clear();
+      let _ = write!( &mut self.source, "{}", state.source );
     }
   }
 
@@ -177,10 +210,9 @@ impl scene::Scene<App> for ViewScene {
     let intrinsic_rows = [
       Row::new([ "IP address:", "" ]),
       Row::new([ "MAC address:", &self.mac_addr ]),
-      Row::new([ "Hardware version:", "" ]),
-      Row::new([ "Software version:", "" ]),
-      Row::new([ "Point buffer capacity:", "" ]),
-      Row::new([ "Max points per second:", "" ])
+      Row::new([ "Point buffer capacity:", &self.point_buffer_capacity ]),
+      Row::new([ "Max points per second:", &self.max_points_per_second ]),
+      Row::new([ "Version:", &self.version ]),
     ];
 
     let intrinsics_table = Table::new( intrinsic_rows, [ Constraint::Length( 23 ), Constraint::Fill( 1 ) ])
@@ -193,7 +225,11 @@ impl scene::Scene<App> for ViewScene {
 
     let mut rows = Vec::with_capacity( 50 );
     rows.push( Row::new([ "Light Engine State:", &self.light_engine_state ]) );
+    rows.push( Row::new([ "Playback Flags:", &self.playback_flags ]) );
     rows.push( Row::new([ "Playback State:", &self.playback_state ]) );
+    rows.push( Row::new([ "Point Buffer Count:", &self.point_buffer_count ]) );
+    rows.push( Row::new([ "Points Per Second:", &self.points_per_second ]) );
+    rows.push( Row::new([ "Source:", &self.source ]) );
 
     let state_table = Table::new( rows, [ Constraint::Length( 23 ), Constraint::Fill( 1 ) ])
       .block( state_block );
