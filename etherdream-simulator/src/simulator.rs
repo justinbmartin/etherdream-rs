@@ -68,21 +68,21 @@ impl Builder {
     self
   }
 
-  /// Starts the Etherdream simulator.
-  pub async fn start( self ) -> io::Result<Simulator> {
-    let cancellation_token = CancellationToken::new();
-
-    let intrinsics = protocol::Intrinsics{
+  pub fn intrinsics( &self ) -> protocol::Intrinsics {
+    protocol::Intrinsics{
       buffer_capacity: self.capacity,
       mac_address: protocol::MacAddress::new( *b"SIMULA" ),
       ..Default::default()
-    };
+    }
+  }
+
+  /// Starts the Etherdream simulator.
+  pub async fn start( self ) -> io::Result<Simulator> {
+    let cancellation_token = CancellationToken::new();
+    let intrinsics = self.intrinsics();
 
     let state = self.state.unwrap_or_else(||{
-      Arc::new( RwLock::new( protocol::State{
-        playback_state: protocol::PlaybackState::Prepared,
-        ..Default::default()
-      } ) )
+      Arc::new( RwLock::new( protocol::State::default() ) )
     });
 
     let listener = TcpListener::bind( self.address ).await?;

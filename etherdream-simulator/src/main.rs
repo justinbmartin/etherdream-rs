@@ -51,8 +51,16 @@ fn main() -> Result<(),String> {
   let state = Arc::new( RwLock::new( protocol::State::default() ) );
   let app = App{ state: state.clone() };
 
+  //
+  let builder = simulator::Builder::default()
+    .address( SocketAddr::new(
+      IpAddr::V4( *matches.get_one::<Ipv4Addr>( "host" ).unwrap() ),
+      *matches.get_one::<u16>( "port" ).unwrap() ) )
+    .capacity( *matches.get_one::<u16>( "capacity" ).unwrap() )
+    .state( state );
+
   let ( fg, bg ) = scene::Builder::new()
-    .add_scene( SceneId::List, Box::new( ViewScene{ is_connected: false } ) )
+    .add_scene( SceneId::List, Box::new( ViewScene::new( &builder.intrinsics() ) ) )
     .set_default_scene( SceneId::List )
     .build( app ).unwrap();
 
@@ -63,20 +71,10 @@ fn main() -> Result<(),String> {
       rt.block_on( async move {
         let mut tasks = task::JoinSet::<io::Result<()>>::new();
 
-        tasks.spawn({
-          //
-          let builder = simulator::Builder::default()
-            .address( SocketAddr::new(
-              IpAddr::V4( *matches.get_one::<Ipv4Addr>( "host" ).unwrap() ),
-              *matches.get_one::<u16>( "port" ).unwrap() ) )
-            .capacity( *matches.get_one::<u16>( "capacity" ).unwrap() )
-            .state( state );
-
-          async move {
-            let _ = builder.start().await;
-            println!("testing testing testing...");
-            Ok( () )
-          }
+        tasks.spawn( async move {
+          let _ = builder.start().await;
+          println!("testing testing testing...");
+          Ok( () )
         });
 
         // Start the scene background task
@@ -106,7 +104,7 @@ fn main() -> Result<(),String> {
   Ok( () )
 }
 
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  App
+// ======================================================================== App
 
 #[derive( Clone, Copy, Debug, Eq, Hash, PartialEq )]
 enum SceneId { List }
@@ -124,14 +122,26 @@ impl scene::SceneController for App {
   }
 }
 
-// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Scene
+// ================================================= Terminal Interface: Scenes
 
 pub static HIGHLIGHT_COLOR: Color = Color::Rgb( 183, 116, 249 );
 pub static HIGHLIGHT_BORDER_STYLE: Style = Style::new().fg( HIGHLIGHT_COLOR );
 pub static HIGHLIGHT_TEXT_STYLE: Style = Style::new().bold().fg( HIGHLIGHT_COLOR );
 
 pub struct ViewScene {
-  is_connected: bool
+  light_engine_state: String,
+  mac_addr: String,
+  playback_state: String,
+}
+
+impl ViewScene {
+  fn new( properties: &protocol::Intrinsics ) -> Self {
+    Self{
+      light_engine_state: protocol::LightEngineState::default().to_string(),
+      mac_addr: properties.mac_address.to_string(),
+      playback_state: protocol::PlaybackState::default().to_string()
+    }
+  }
 }
 
 impl scene::Scene<App> for ViewScene {
@@ -145,7 +155,8 @@ impl scene::Scene<App> for ViewScene {
     let ctx = ctx.read_state();
 
     if let Ok( state ) = ctx.state.read() {
-      self.is_connected = state.is_ready();
+      self.light_engine_state = state.light_engine_state.to_string();
+      self.playback_state = state.playback_state.to_string();
     }
   }
 
@@ -165,7 +176,7 @@ impl scene::Scene<App> for ViewScene {
 
     let intrinsic_rows = [
       Row::new([ "IP address:", "" ]),
-      Row::new([ "MAC address:", "" ]),
+      Row::new([ "MAC address:", &self.mac_addr ]),
       Row::new([ "Hardware version:", "" ]),
       Row::new([ "Software version:", "" ]),
       Row::new([ "Point buffer capacity:", "" ]),
@@ -181,14 +192,8 @@ impl scene::Scene<App> for ViewScene {
       .title( Line::styled( "STATE:", HIGHLIGHT_TEXT_STYLE ) );
 
     let mut rows = Vec::with_capacity( 50 );
-    rows.push( Row::new([ "Connected:", if self.is_connected { "Yes" } else { "No" }]) );
-
-    if self.is_connected {
-      rows.push( Row::new([ "Playing:", "" ]) );
-      rows.push( Row::new([ "Points Buffered:", "" ]) );
-      rows.push( Row::new([ "Points Per Second:", "" ]) );
-      rows.push( Row::new([ "Points Lifetime:", "" ]) );
-    }
+    rows.push( Row::new([ "Light Engine State:", &self.light_engine_state ]) );
+    rows.push( Row::new([ "Playback State:", &self.playback_state ]) );
 
     let state_table = Table::new( rows, [ Constraint::Length( 23 ), Constraint::Fill( 1 ) ])
       .block( state_block );

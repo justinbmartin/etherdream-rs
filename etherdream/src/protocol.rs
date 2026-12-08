@@ -219,6 +219,17 @@ impl From<u8> for LightEngineState {
   fn from( byte: u8 ) -> LightEngineState { LightEngineState::from_byte( byte ) }
 }
 
+impl fmt::Display for LightEngineState {
+  fn fmt( &self, f: &mut fmt::Formatter<'_> ) -> fmt::Result {
+    match self {
+      LightEngineState::CoolDown => f.write_str( "Cool Down" ),
+      LightEngineState::Estop => f.write_str( "E-stop" ),
+      LightEngineState::Ready => f.write_str( "Ready" ),
+      LightEngineState::WarmUp => f.write_str( "Warm Up" )
+    }
+  }
+}
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Playback State
 
 #[derive( Clone, Copy, Debug, Default, PartialEq )]
@@ -241,6 +252,16 @@ impl PlaybackState {
 
 impl From<u8> for PlaybackState {
   fn from( byte: u8 ) -> PlaybackState { PlaybackState::from_byte( byte ) }
+}
+
+impl fmt::Display for PlaybackState {
+  fn fmt( &self, f: &mut fmt::Formatter<'_> ) -> fmt::Result {
+    match self {
+      PlaybackState::Idle => f.write_str( "Idle" ),
+      PlaybackState::Playing => f.write_str( "Playing" ),
+      PlaybackState::Prepared => f.write_str( "Prepared" )
+    }
+  }
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Source
