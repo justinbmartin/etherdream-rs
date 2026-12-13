@@ -3,7 +3,6 @@
 //! Tools to discover, connect, and write laser data to Etherdream devices.
 use std::io;
 
-mod circular_buffer;
 pub mod client;
 pub mod protocol;
 pub mod device_info;

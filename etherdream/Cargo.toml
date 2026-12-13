@@ -8,6 +8,7 @@ repository = "https://github.com/justinbmartin/etherdream-rs"
 version = "0.1.0"
 
 [dependencies]
+circular-buffer = { path = "../circular-buffer" }
 futures = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true, features = [ "codec", "net" ] }

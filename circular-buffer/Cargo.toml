@@ -1,0 +1,8 @@
+[package]
+authors = [ "Justin Martin <hello@justinmart.in>" ]
+description = "A bounded single-producer single-consumer (SPSC) circular buffer."
+edition = "2024"
+license = "MIT"
+name = "circular-buffer"
+repository = "https://github.com/justinbmartin/etherdream-rs"
+version = "0.1.0"

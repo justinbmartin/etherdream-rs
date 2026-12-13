@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::sync::{ Arc, atomic::{ AtomicBool, Ordering::* } };
 use std::time::{ Duration, Instant };
 
+use circular_buffer;
 use tokio::io::{ AsyncReadExt, AsyncWriteExt };
 use tokio::net::{ tcp, TcpSocket };
 use tokio::sync::{ broadcast, mpsc, Mutex, oneshot, watch };
@@ -11,7 +12,6 @@ use tokio::task::JoinSet;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 
-use crate::circular_buffer;
 use crate::device_info::DeviceInfo;
 use crate::protocol::{ self, X, Y, R, G, B };
 

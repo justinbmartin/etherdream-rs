@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "circular-buffer",
     "etherdream",
     "etherdream-simulator",
     "etherdream-tui",

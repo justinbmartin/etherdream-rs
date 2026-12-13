@@ -8,6 +8,7 @@ use std::time::{ Duration, Instant };
 use etherdream::protocol;
 use tokio::io::{ AsyncReadExt, AsyncWriteExt };
 use tokio::net::{ TcpListener, UdpSocket };
+use tokio::sync::mpsc;
 use tokio::task;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
@@ -20,8 +21,8 @@ pub struct Builder {
   address: SocketAddr,
   capacity: u16,
   enable_point_consumer: bool,
-  state: Option<Arc<RwLock<protocol::State>>>,
-  verbose: bool
+  logger: Option<mpsc::Sender<( Instant, protocol::Command )>>,
+  state: Option<Arc<RwLock<protocol::State>>>
 }
 
 impl Default for Builder {
@@ -30,8 +31,8 @@ impl Default for Builder {
       capacity: DEFAULT_POINT_BUFFER_CAPACITY,
       address: SocketAddr::new( IpAddr::V4( Ipv4Addr::LOCALHOST ), 0 ),
       enable_point_consumer: true,
+      logger: None,
       state: None,
-      verbose: false
     }
   }
 }
@@ -56,9 +57,9 @@ impl Builder {
     self
   }
 
-  /// Will print all commands received by the simulator to the console.
-  pub fn verbose( mut self, enabled: bool ) -> Self {
-    self.verbose = enabled;
+  /// Will send all received commands to `logger`.
+  pub fn logger( mut self, logger: mpsc::Sender<( Instant, protocol::Command )> ) -> Self {
+    self.logger = Some( logger );
     self
   }
 
@@ -94,8 +95,8 @@ impl Builder {
       let api_service = ApiService{
         intrinsics,
         listener,
+        logger: self.logger,
         state: state.clone(),
-        verbose: self.verbose
       };
 
       let broadcast_service = BroadcastService{
@@ -182,8 +183,8 @@ impl Simulator {
 struct ApiService {
   intrinsics: protocol::Intrinsics,
   listener: TcpListener,
-  state: Arc<RwLock<protocol::State>>,
-  verbose: bool
+  logger: Option<mpsc::Sender<( Instant, protocol::Command )>>,
+  state: Arc<RwLock<protocol::State>>
 }
 
 impl ApiService {
@@ -194,7 +195,7 @@ impl ApiService {
           return Ok( () )
         }
         Err( err ) if err.kind() == io::ErrorKind::UnexpectedEof => {
-          println!( "disconnected..." )
+          //
         }
         Err( err ) => {
           return Err( err )
@@ -229,7 +230,7 @@ impl ApiService {
             state.playback_state = protocol::PlaybackState::Prepared;
             state.points_buffered = 0;
           }
-        },
+        }
         protocol::COMMAND_DATA => {
           // Read the point data into `rx_buf`.
           let point_count = stream.read_u16_le().await?;
@@ -242,7 +243,7 @@ impl ApiService {
               control_signal = protocol::CONTROL_NAK_FULL;
             }
           }
-        },
+        }
         protocol::COMMAND_BEGIN => {
           let _unused = stream.read_u16_le().await?;
           let queue_rate = stream.read_u32_le().await?;
@@ -251,7 +252,7 @@ impl ApiService {
             state.points_per_second = queue_rate;
             state.playback_state = protocol::PlaybackState::Playing;
           }
-        },
+        }
         protocol::COMMAND_STOP => {
           if let Ok( mut state ) = self.state.write() {
             if state.is_ready() {
@@ -260,10 +261,10 @@ impl ApiService {
               control_signal = protocol::CONTROL_NAK_INVALID;
             }
           }
-        },
+        }
         protocol::COMMAND_CLEAR | protocol::COMMAND_PING => {
           /* no-op */
-        },
+        }
         _unknown_cmd => {
           control_signal = protocol::CONTROL_NAK_INVALID;
         }
@@ -276,8 +277,8 @@ impl ApiService {
       // Send the Etherdream response
       let _ = stream.write( &tx_buf ).await?;
 
-      if self.verbose {
-        println!( "{}, {}", control_signal, cmd );
+      if let Some( logger ) = self.logger.as_ref() {
+        let _ = logger.send( ( Instant::now(), protocol::Command::Begin ) ).await;
       }
     }
   }

@@ -25,7 +25,7 @@ pub enum SceneEvent<T> {
   Push( T ),
   /// Clears the stack, calling `Scene::on_exit` for each scene. Pushes into
   /// the new scene.
-  _Switch( T )
+  Switch( T )
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - Scene Controller
@@ -64,7 +64,7 @@ pub trait Scene<T: SceneController + Send + 'static> {
 
   /// Called when the scene is requested to draw a frame. Receives the `area`
   /// it is to render into, and the writable `buf`.
-  fn on_draw( &mut self, area: Rect, buf: &mut Buffer, state: &Context<T> );
+  fn on_draw( &mut self, area: Rect, buf: &mut Buffer, ctx: &Context<T> );
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Builder
@@ -173,7 +173,7 @@ impl<T: SceneController + Send + 'static> Foreground<T> {
                 }
               }
             }
-            SceneEvent::_Switch( next_scene_id ) => {
+            SceneEvent::Switch( next_scene_id ) => {
               if self.scenes.contains_key( &next_scene_id ) {
                 // Pop each scene on the stack, calling `Scene::on_exit` for each
                 while let Some( scene_id ) = self.stack.pop() {
