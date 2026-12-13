@@ -1,33 +1,72 @@
 use crossterm::event::{ KeyCode, KeyEvent };
 use etherdream_util::scene;
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::widgets::{ Paragraph, Widget };
+use ratatui::layout::{ Constraint, Layout, Rect };
+use ratatui::text::{ Line, Text };
+use ratatui::widgets::{ Block, Padding, Paragraph,
+                        Scrollbar, ScrollbarOrientation,
+                        ScrollbarState, StatefulWidget, Widget };
 
 use crate::{ Actions, App };
 use super::common;
 
 pub struct LogScene {
-
+  logs: Vec<String>,
+  scroll: usize,
+  scroll_state: ScrollbarState
 }
 
 impl LogScene {
   pub fn new() -> Self {
-    Self{}
+    Self{
+      //logs: vec![ String::new(); 500 ],
+      logs: Vec::from_fn( 500, |i| format!( "line {}...", i ) ),
+      scroll: 0,
+      scroll_state: ScrollbarState::default()
+    }
   }
 }
 
 impl scene::Scene<App> for LogScene {
   fn on_key_down( &mut self, key: KeyEvent, ctx: &mut scene::Context<App> ) -> bool {
     match key.code {
+      KeyCode::Char( 'j' ) | KeyCode::Down => {
+        self.scroll = self.scroll.saturating_add( 1 );
+        self.scroll_state = self.scroll_state.position( self.scroll );
+        true
+      }
+      KeyCode::Char( 'k' ) | KeyCode::Up => {
+        self.scroll = self.scroll.saturating_sub( 1 );
+        self.scroll_state = self.scroll_state.position( self.scroll );
+        true
+      }
       KeyCode::Char( 's' ) => ctx.invoke( Actions::ViewSimulator ),
       _ => false
     }
   }
 
   fn on_draw( &mut self, area: Rect, buf: &mut Buffer, _ctx: &scene::Context<App> ) {
-    let footer = Paragraph::new( " <s>tate, <l>og " ).style( common::INFO_TEXT_STYLE ).centered();
+    let layout = Layout::vertical([ Constraint::Fill( 1 ), Constraint::Length( 1 ) ]);
+    let [ body_area, footer_area ] = area.layout( &layout );
 
-    Widget::render( footer, area, buf );
+    let block = Block::bordered()
+      .border_style( common::HIGHLIGHT_BORDER_STYLE )
+      .padding( Padding::new( 1, 1, 0, 0 ) )
+      .title( Line::raw( "LOGS" ).centered().style( common::HIGHLIGHT_TEXT_STYLE ) );
+
+    let text: Text = self.logs.iter().map(|s| Line::from( s.as_str() )).collect();
+    let paragraph = Paragraph::new( text )
+      .block( block )
+      .scroll( ( self.scroll as u16, 0 ) );
+
+    let scrollbar = Scrollbar::new( ScrollbarOrientation::VerticalRight )
+      .begin_symbol( Some( "↑" ) )
+      .end_symbol( Some( "↓" ) );
+
+    let footer = Paragraph::new( "Use 's' for simulator, 'l' for logs" ).style( common::INFO_TEXT_STYLE ).centered();
+
+    Widget::render( paragraph, body_area, buf );
+    StatefulWidget::render( scrollbar, body_area, buf, &mut self.scroll_state );
+    Widget::render( footer, footer_area, buf );
   }
 }
