@@ -5,16 +5,11 @@ use etherdream::protocol;
 use etherdream_util::scene;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{ Constraint, Layout, Rect };
-use ratatui::style::{ Color, Style };
 use ratatui::text::Line;
 use ratatui::widgets::{ Block, Padding, Paragraph, Row, Table, Widget };
 
 use crate::{ Actions, App };
-
-pub static HIGHLIGHT_COLOR: Color = Color::Rgb( 183, 116, 249 );
-pub static HIGHLIGHT_BORDER_STYLE: Style = Style::new().fg( HIGHLIGHT_COLOR );
-pub static HIGHLIGHT_TEXT_STYLE: Style = Style::new().bold().fg( HIGHLIGHT_COLOR );
-pub static INFO_TEXT_STYLE: Style = Style::new().fg( Color::Rgb( 150, 150, 150 ) );
+use super::common;
 
 pub struct SimulatorScene {
   light_engine_state: String,
@@ -86,16 +81,16 @@ impl scene::Scene<App> for SimulatorScene {
     let [ body_area, footer_area ] = area.layout( &layout );
 
     let block = Block::bordered()
-      .border_style( HIGHLIGHT_BORDER_STYLE )
+      .border_style( common::HIGHLIGHT_BORDER_STYLE )
       .padding( Padding::new( 1, 1, 0, 0 ) )
-      .title( Line::raw( "SIMULATOR" ).centered().style( HIGHLIGHT_TEXT_STYLE ) );
+      .title( Line::raw( "SIMULATOR" ).centered().style( common::HIGHLIGHT_TEXT_STYLE ) );
 
     let [ intrinsics_area, state_area ] = block.inner( body_area )
       .layout( &Layout::vertical([ Constraint::Length( 8 ), Constraint::Fill( 1 ) ]) );
 
     let intrinsics_block = Block::new()
-      .style( HIGHLIGHT_BORDER_STYLE )
-      .title( Line::styled( "INTRINSICS:", HIGHLIGHT_TEXT_STYLE ) );
+      .style( common::HIGHLIGHT_BORDER_STYLE )
+      .title( Line::styled( "INTRINSICS:", common::HIGHLIGHT_TEXT_STYLE ) );
 
     let intrinsic_rows = [
       Row::new([ "IP address:", "" ]),
@@ -110,8 +105,8 @@ impl scene::Scene<App> for SimulatorScene {
 
     // Render state
     let state_block = Block::new()
-      .style( HIGHLIGHT_BORDER_STYLE )
-      .title( Line::styled( "STATE:", HIGHLIGHT_TEXT_STYLE ) );
+      .style( common::HIGHLIGHT_BORDER_STYLE )
+      .title( Line::styled( "STATE:", common::HIGHLIGHT_TEXT_STYLE ) );
 
     let mut rows = Vec::with_capacity( 50 );
     rows.push( Row::new([ "Light Engine State:", &self.light_engine_state ]) );
@@ -124,7 +119,7 @@ impl scene::Scene<App> for SimulatorScene {
     let state_table = Table::new( rows, [ Constraint::Length( 23 ), Constraint::Fill( 1 ) ])
       .block( state_block );
 
-    let footer = Paragraph::new( " <s>tate, <l>og " ).style( INFO_TEXT_STYLE ).centered();
+    let footer = Paragraph::new( " <s>tate, <l>og " ).style( common::INFO_TEXT_STYLE ).centered();
 
     Widget::render( block, body_area, buf );
     Widget::render( intrinsics_table, intrinsics_area, buf );

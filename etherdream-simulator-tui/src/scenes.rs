@@ -1,3 +1,4 @@
+mod common;
 mod log_scene;
 mod simulator_scene;
 
