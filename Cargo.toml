@@ -4,6 +4,7 @@ members = [
     "circular-buffer",
     "etherdream",
     "etherdream-simulator",
+    "etherdream-simulator-tui",
     "etherdream-tui",
     "etherdream-util"
 ]
