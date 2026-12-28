@@ -39,7 +39,7 @@ struct CircularBuffer<T> {
 impl<T> Drop for CircularBuffer<T> {
   fn drop( &mut self ) {
     // SAFETY: Compliment to the `ManuallyDrop` that wraps `data`.
-    unsafe { drop( Vec::from_raw_parts( self.data, self.capacity, self.capacity ) ) };
+    unsafe{ drop( Vec::from_raw_parts( self.data, self.capacity, self.capacity ) ) };
   }
 }
 

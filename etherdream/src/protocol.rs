@@ -56,6 +56,21 @@ impl TryFrom<u8> for Command {
   }
 }
 
+impl fmt::Display for Command {
+  fn fmt( &self, f: &mut fmt::Formatter<'_> ) -> fmt::Result {
+    match self {
+      Command::Begin => f.write_str( "Begin" ),
+      Command::Clear => f.write_str( "Clear" ),
+      Command::Data => f.write_str( "Data" ),
+      Command::Estop => f.write_str( "E-stop" ),
+      Command::Ping => f.write_str( "Ping" ),
+      Command::Prepare => f.write_str( "Prepare" ),
+      Command::QueueRate => f.write_str( "QueueRate" ),
+      Command::Stop => f.write_str( "Stop" ),
+    }
+  }
+}
+
 // Control signals
 pub const CONTROL_ACK: u8          = b'a';
 pub const CONTROL_NAK_ESTOP: u8    = b'!';

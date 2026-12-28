@@ -8,12 +8,15 @@ use std::time::{ Duration, Instant };
 use etherdream::protocol;
 use tokio::io::{ AsyncReadExt, AsyncWriteExt };
 use tokio::net::{ TcpListener, UdpSocket };
-use tokio::sync::mpsc;
+use tokio::sync::broadcast;
 use tokio::task;
 use tokio::time;
 use tokio_util::sync::CancellationToken;
 
 pub const DEFAULT_POINT_BUFFER_CAPACITY: u16 = 1024;
+
+#[derive( Clone )]
+pub enum Direction { In, Out }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -  Builder
 
@@ -21,7 +24,7 @@ pub struct Builder {
   address: SocketAddr,
   capacity: u16,
   enable_point_consumer: bool,
-  logger: Option<mpsc::Sender<( Instant, protocol::Command )>>,
+  logger: Option<broadcast::Sender<( Instant, Direction, protocol::Command )>>,
   state: Option<Arc<RwLock<protocol::State>>>
 }
 
@@ -58,7 +61,7 @@ impl Builder {
   }
 
   /// Will send all received commands to `logger`.
-  pub fn logger( mut self, logger: mpsc::Sender<( Instant, protocol::Command )> ) -> Self {
+  pub fn logger( mut self, logger: broadcast::Sender<( Instant, Direction, protocol::Command )> ) -> Self {
     self.logger = Some( logger );
     self
   }
@@ -183,7 +186,7 @@ impl Simulator {
 struct ApiService {
   intrinsics: protocol::Intrinsics,
   listener: TcpListener,
-  logger: Option<mpsc::Sender<( Instant, protocol::Command )>>,
+  logger: Option<broadcast::Sender<( Instant, Direction, protocol::Command )>>,
   state: Arc<RwLock<protocol::State>>
 }
 
@@ -205,7 +208,8 @@ impl ApiService {
   }
 
   async fn do_listen( &self ) -> io::Result<()> {
-    let mut cmd: u8;
+    let mut cmd_byte: u8;
+    let mut cmd_result: Result<protocol::Command,u8>;
     let mut control_signal: u8;
     let mut tx_buf = [0u8; protocol::RESPONSE_BYTES_SIZE];
 
@@ -220,18 +224,23 @@ impl ApiService {
 
     loop {
       // Extract the command byte and reset our control signal
-      cmd = stream.read_u8().await?;
+      cmd_byte = stream.read_u8().await?;
+      cmd_result = cmd_byte.try_into();
       control_signal = protocol::CONTROL_ACK;
 
-      match cmd {
-        protocol::COMMAND_PREPARE => {
+      if let Some( logger ) = self.logger.as_ref() {
+        let _ = logger.send( ( Instant::now(), Direction::In, cmd_result.unwrap() ) );
+      }
+
+      match cmd_result {
+        Ok( protocol::Command::Prepare ) => {
           if let Ok( mut state ) = self.state.write() {
             state.light_engine_state = protocol::LightEngineState::Ready;
             state.playback_state = protocol::PlaybackState::Prepared;
             state.points_buffered = 0;
           }
         }
-        protocol::COMMAND_DATA => {
+        Ok( protocol::Command::Data ) => {
           // Read the point data into `rx_buf`.
           let point_count = stream.read_u16_le().await?;
           stream.read_exact( &mut rx_buf[..( point_count as usize * protocol::POINT_DATA_BYTES_SIZE )] ).await?;
@@ -244,7 +253,7 @@ impl ApiService {
             }
           }
         }
-        protocol::COMMAND_BEGIN => {
+        Ok( protocol::Command::Begin ) => {
           let _unused = stream.read_u16_le().await?;
           let queue_rate = stream.read_u32_le().await?;
 
@@ -253,7 +262,7 @@ impl ApiService {
             state.playback_state = protocol::PlaybackState::Playing;
           }
         }
-        protocol::COMMAND_STOP => {
+        Ok( protocol::Command::Stop ) => {
           if let Ok( mut state ) = self.state.write() {
             if state.is_ready() {
               state.playback_state = protocol::PlaybackState::Idle;
@@ -262,23 +271,30 @@ impl ApiService {
             }
           }
         }
-        protocol::COMMAND_CLEAR | protocol::COMMAND_PING => {
+        Ok( protocol::Command::Clear | protocol::Command::Estop | protocol::Command::Ping | protocol::Command::QueueRate ) => {
           /* no-op */
         }
-        _unknown_cmd => {
+        Err( _ ) => {
           control_signal = protocol::CONTROL_NAK_INVALID;
         }
       };
 
       tx_buf[0] = control_signal;
-      tx_buf[1] = cmd;
+      tx_buf[1] = cmd_byte;
       copy_state_into_buf( &mut tx_buf[2..], &self.state );
 
       // Send the Etherdream response
       let _ = stream.write( &tx_buf ).await?;
 
+      // Broadcast a log message
       if let Some( logger ) = self.logger.as_ref() {
-        let _ = logger.send( ( Instant::now(), protocol::Command::Begin ) ).await;
+        match cmd_result {
+          Ok( cmd ) => {
+            let _ = logger.send( ( Instant::now(), Direction::Out, cmd ) );
+          }
+          Err( _byte ) => {}
+        }
+
       }
     }
   }

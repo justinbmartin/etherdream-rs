@@ -10,7 +10,7 @@ use clap::{ Arg, Command };
 use etherdream::protocol;
 use etherdream_simulator as simulator;
 use etherdream_util::scene;
-use tokio::sync::mpsc;
+use tokio::sync::broadcast;
 use tokio::task;
 use tokio_util::sync::CancellationToken;
 
@@ -55,7 +55,7 @@ fn main() -> Result<(),String> {
   let app = App{ state: state.clone() };
 
   //
-  let ( logger_tx, mut logger_rx ) = mpsc::channel( 1000 );
+  let ( logger_tx, logger_rx ) = broadcast::channel( 1024 );
 
   let builder = simulator::Builder::default()
     .address( SocketAddr::new(
@@ -66,7 +66,7 @@ fn main() -> Result<(),String> {
     .state( state );
 
   let ( fg, bg ) = scene::Builder::new()
-    .add_scene( SceneId::Logs, Box::new( scenes::LogScene::new() ) )
+    .add_scene( SceneId::Logs, Box::new( scenes::LogScene::new( logger_rx ) ) )
     .add_scene( SceneId::Simulator, Box::new( scenes::SimulatorScene::new( &builder.intrinsics() ) ) )
     .set_default_scene( SceneId::Simulator )
     .build( app ).unwrap();
@@ -86,7 +86,7 @@ fn main() -> Result<(),String> {
               _ = cancellation_token.cancelled() => Ok( () ),
               _ = async move {
                 let _ = builder.start().await;
-                while let Some( _log_msg ) = logger_rx.recv().await { }
+                // TODO: need to hold here...
               } => Ok( () )
             }
         }});
