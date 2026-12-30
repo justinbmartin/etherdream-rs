@@ -9,5 +9,6 @@ version.workspace = true
 
 [dependencies]
 etherdream = { path = "../etherdream" }
+jiff = "1.1.1"
 tokio = { workspace = true, features = [ "rt-multi-thread", "signal" ] }
 tokio-util = { workspace = true }

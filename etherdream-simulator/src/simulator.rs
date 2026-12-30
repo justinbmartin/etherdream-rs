@@ -6,6 +6,7 @@ use std::sync::{ Arc, RwLock };
 use std::time::{ Duration, Instant };
 
 use etherdream::protocol;
+use jiff;
 use tokio::io::{ AsyncReadExt, AsyncWriteExt };
 use tokio::net::{ TcpListener, UdpSocket };
 use tokio::sync::broadcast;
@@ -24,7 +25,7 @@ pub struct Builder {
   address: SocketAddr,
   capacity: u16,
   enable_point_consumer: bool,
-  logger: Option<broadcast::Sender<( Instant, Direction, protocol::Command )>>,
+  logger: Option<broadcast::Sender<( String, Direction, protocol::Command )>>,
   state: Option<Arc<RwLock<protocol::State>>>
 }
 
@@ -61,7 +62,7 @@ impl Builder {
   }
 
   /// Will send all received commands to `logger`.
-  pub fn logger( mut self, logger: broadcast::Sender<( Instant, Direction, protocol::Command )> ) -> Self {
+  pub fn logger( mut self, logger: broadcast::Sender<( String, Direction, protocol::Command )> ) -> Self {
     self.logger = Some( logger );
     self
   }
@@ -186,7 +187,7 @@ impl Simulator {
 struct ApiService {
   intrinsics: protocol::Intrinsics,
   listener: TcpListener,
-  logger: Option<broadcast::Sender<( Instant, Direction, protocol::Command )>>,
+  logger: Option<broadcast::Sender<( String, Direction, protocol::Command )>>,
   state: Arc<RwLock<protocol::State>>
 }
 
@@ -229,7 +230,7 @@ impl ApiService {
       control_signal = protocol::CONTROL_ACK;
 
       if let Some( logger ) = self.logger.as_ref() {
-        let _ = logger.send( ( Instant::now(), Direction::In, cmd_result.unwrap() ) );
+        let _ = logger.send( ( jiff::Timestamp::now().to_string(), Direction::In, cmd_result.unwrap() ) );
       }
 
       match cmd_result {
@@ -290,11 +291,10 @@ impl ApiService {
       if let Some( logger ) = self.logger.as_ref() {
         match cmd_result {
           Ok( cmd ) => {
-            let _ = logger.send( ( Instant::now(), Direction::Out, cmd ) );
+            let _ = logger.send( ( jiff::Timestamp::now().to_string(), Direction::Out, cmd ) );
           }
           Err( _byte ) => {}
         }
-
       }
     }
   }
