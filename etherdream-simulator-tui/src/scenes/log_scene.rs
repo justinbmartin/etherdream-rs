@@ -7,20 +7,23 @@ use etherdream_util::scene;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{ Constraint, Layout, Rect };
 use ratatui::text::{ Line, Text };
-use ratatui::widgets::{ Block, Padding, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget, Widget };
+use ratatui::widgets::{ Block, Padding, Paragraph, StatefulWidget, Widget };
 use tokio::sync::broadcast;
 use etherdream_util::scene::Context;
-use crate::{Actions, App };
-use super::common;
+
+use crate::{ Actions, App };
+use super::{ common, log_view };
 
 static LOG_CAPACITY: usize = 512;
 
 pub struct LogScene {
   logger_rx: broadcast::Receiver<( String, Direction, Command )>,
   logs: [String; LOG_CAPACITY],
-  log_index: usize,
-  log_size: usize,
-  scroll_state: ScrollbarState
+  log_index: usize, // where the next log will be written to
+  log_size: usize, // the number of log msgs populated in buffer
+  scroll_pos: usize,
+  scroll_state: log_view::ScrollbarState,
+  scroll_viewport_area: Rect
 }
 
 impl LogScene {
@@ -30,7 +33,9 @@ impl LogScene {
       logs: [const{ String::new() }; LOG_CAPACITY],
       log_index: 0,
       log_size: 0,
-      scroll_state: ScrollbarState::new( 1 )
+      scroll_pos: 0,
+      scroll_state: log_view::ScrollbarState::new( 0 ),
+      scroll_viewport_area: Rect::default()
     }
   }
 }
@@ -43,18 +48,20 @@ impl scene::Scene<App> for LogScene {
     }
 
     self.log_index = 0;
-    self.log_size = 1;
+    self.log_size = 29; // this is one more than debug viewport
   }
 
-  fn on_key_down( &mut self, key: KeyEvent, ctx: &mut scene::Context<App> ) -> bool {
+  fn on_key_down( &mut self, key: KeyEvent, ctx: &mut Context<App> ) -> bool {
     match key.code {
       KeyCode::Char( 'j' ) | KeyCode::Down => {
         //let scroll_pos = self.scroll_state.get_position().saturating_add( 1 );
+        self.log_index = self.log_index.saturating_add( 1 );
         self.scroll_state.next();
         true
       }
       KeyCode::Char( 'k' ) | KeyCode::Up => {
         //let scroll_pos = self.scroll_state.get_position().saturating_sub( 1 );
+        self.log_index = self.log_index.saturating_sub( 1 );
         self.scroll_state.prev();
         true
       }
@@ -92,12 +99,25 @@ impl scene::Scene<App> for LogScene {
       .padding( Padding::new( 1, 1, 0, 0 ) )
       .title( Line::raw( "LOGS" ).centered().style( common::HIGHLIGHT_TEXT_STYLE ) );
 
-    let text = to_lines( &self.logs, block.inner( body_area ), LOG_CAPACITY, self.log_index, self.log_size );
+    //
+    self.scroll_viewport_area = block.inner( body_area );
+
+    let scrollable =
+      if self.log_size > usize::from( self.scroll_viewport_area.height ) {
+        ( self.log_size + 1 ) - usize::from( self.scroll_viewport_area.height )
+      } else {
+        1
+      };
+
+    self.scroll_state = log_view::ScrollbarState::new( scrollable )
+      .position( self.scroll_state.get_position() );
+
+    let text = to_lines( &self.logs, self.scroll_viewport_area, LOG_CAPACITY, self.log_index, self.log_size );
     let paragraph = Paragraph::new( text )
       .block( block )
       .scroll( ( self.scroll_state.get_position() as u16, 0 ) );
 
-    let scrollbar = Scrollbar::new( ScrollbarOrientation::VerticalRight )
+    let scrollbar = log_view::Scrollbar::new( log_view::ScrollbarOrientation::VerticalRight )
       .begin_symbol( Some( "↑" ) )
       .end_symbol( Some( "↓" ) );
 
@@ -109,10 +129,12 @@ impl scene::Scene<App> for LogScene {
   }
 }
 
-fn to_lines( messages: &'_ [String; LOG_CAPACITY], area: Rect, capacity: usize, index: usize, size: usize ) -> Text<'_> {
+fn to_lines( messages: &'_ [String; LOG_CAPACITY], area: Rect, _capacity: usize, index: usize, size: usize ) -> Text<'_> {
   let mut text = Text::<'_>::default();
 
-  for msg in &messages[0..1] {
+  let max = size.min( usize::from( area.height ) );
+
+  for msg in &messages[index..max] {
     text.push_line( Line::from( msg.as_str() ) );
   }
 
